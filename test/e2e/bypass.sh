@@ -29,6 +29,8 @@ main() {
 isolated() {
   mount --make-rprivate /
   mount -t tmpfs tmpfs /run # esconde o docker.sock da máquina
+  # Herdadas da sessão, apontariam para o /run escondido ou para outro Docker.
+  unset XDG_RUNTIME_DIR DOCKER_HOST DOCKER_CONTEXT
   cp -a /etc/ufw "$WORK/ufw"
   mount --bind "$WORK/ufw" /etc/ufw
 
