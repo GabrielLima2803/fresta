@@ -1,0 +1,29 @@
+[
+  {
+    "Id": "d4f72d026284500e695ce5b986412422c59dcecd419afc8a3d2475654d8ae2e1",
+    "Names": ["/pg-local"],
+    "Image": "postgres:lab",
+    "Command": "/srv 5432",
+    "Created": 1798469419,
+    "Ports": [{ "IP": "127.0.0.1", "PrivatePort": 5432, "PublicPort": 5433, "Type": "tcp" }],
+    "Labels": {},
+    "State": "running",
+    "Status": "Up 7 seconds",
+    "HostConfig": { "NetworkMode": "bridge" }
+  },
+  {
+    "Id": "e3012a81348670e7cf0780a5b80b5a0efe36e0102c8b04e2632f2d4addef64d7",
+    "Names": ["/pg"],
+    "Image": "postgres:lab",
+    "Command": "/srv 5432",
+    "Created": 1798469419,
+    "Ports": [
+      { "IP": "0.0.0.0", "PrivatePort": 5432, "PublicPort": 5432, "Type": "tcp" },
+      { "PrivatePort": 9999, "Type": "tcp" }
+    ],
+    "Labels": { "com.docker.compose.service": "db" },
+    "State": "running",
+    "Status": "Up 7 seconds",
+    "HostConfig": { "NetworkMode": "bridge" }
+  }
+]
