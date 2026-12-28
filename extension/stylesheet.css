@@ -1,0 +1,26 @@
+.fresta-safe {
+  color: #57e389;
+}
+
+.fresta-warning {
+  color: #f8e45c;
+}
+
+.fresta-danger {
+  color: #ff7b63;
+  font-weight: bold;
+}
+
+.fresta-headline {
+  font-weight: bold;
+}
+
+.fresta-headline,
+.fresta-detail,
+.fresta-snippet {
+  max-width: 26em;
+}
+
+.fresta-snippet {
+  font-family: monospace;
+}
