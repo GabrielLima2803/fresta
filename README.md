@@ -2,10 +2,21 @@
 
 # Fresta
 
-**Seu firewall está ativo. Seu banco está exposto mesmo assim.**
-Um ícone na barra do GNOME que mostra o que o UFW ou o firewalld não está protegendo.
+**Seu firewall está ativo. Seu banco pode estar exposto mesmo assim.**
 
-<img src="docs/menu.png" alt="Menu do Fresta: Redis e PostgreSQL expostos por cima do firewall, com a correção pronta para copiar" width="420">
+Extensão do GNOME e comando de terminal que mostram as portas que o UFW ou o
+firewalld não estão protegendo, e como fechar cada uma.
+
+[![CI](https://github.com/GabrielLima2803/fresta/actions/workflows/ci.yml/badge.svg)](https://github.com/GabrielLima2803/fresta/actions/workflows/ci.yml)
+![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)
+![GNOME 46 a 51](https://img.shields.io/badge/GNOME-46%20a%2051-4A86CF?logo=gnome&logoColor=white)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
+
+<img src="docs/demo.gif" alt="Um container Redis é publicado na rede. O ícone do Fresta fica vermelho, uma notificação avisa que o Docker passou por cima do firewall, e o menu mostra a correção. Com o container recriado em 127.0.0.1, o ícone volta a ficar verde." width="840">
+
+<sub>Extensão real no GNOME 48. O terminal é ilustrativo, e as varreduras vieram de firewalld e Docker reais em um laboratório isolado.</sub>
+
+[O problema](#o-problema) · [O que ele faz](#o-que-ele-faz) · [Instalação](#instalação) · [No terminal](#no-terminal) · [Modelo de ameaça](#modelo-de-ameaça)
 
 </div>
 
@@ -20,7 +31,7 @@ Firewall ativo não quer dizer porta fechada. Há dois jeitos comuns de se engan
 Com o UFW ativo e bloqueando conexões de entrada, rode:
 
 ```bash
-docker run -d -p 5432:5432 postgres
+docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=dev postgres
 ```
 
 O banco fica acessível para a rede inteira. O Docker redireciona o tráfego na
@@ -66,11 +77,15 @@ Com firewalld, o Docker também passa por cima das zonas, a menos que você ligu
 - **Não pede root nem o grupo `docker`**, que equivale a root. Sem acesso à API
   do Docker, ele descobre as portas pelos argumentos do `docker-proxy`.
 
-| Ícone       | Significado                                                    |
-| ----------- | -------------------------------------------------------------- |
-| 🟢 verde    | nenhuma porta exposta                                          |
-| 🟡 amarelo  | só portas confiáveis expostas, ou a análise ficou incompleta   |
-| 🔴 vermelho | há portas expostas que você não aprovou (o número diz quantas) |
+| Ícone    | Significado                                                    |
+| -------- | -------------------------------------------------------------- |
+| Verde    | nenhuma porta exposta                                          |
+| Amarelo  | só portas confiáveis expostas, ou a análise ficou incompleta   |
+| Vermelho | há portas expostas que você não aprovou (o número diz quantas) |
+
+<p align="center">
+  <img src="docs/menu.png" alt="Menu do Fresta com o Redis exposto, o risco, o motivo e a correção pronta para copiar" width="400">
+</p>
 
 ## Instalação
 
