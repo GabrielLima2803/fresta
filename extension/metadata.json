@@ -1,7 +1,7 @@
 {
   "uuid": "fresta@gabriellima2803.github.io",
   "name": "Fresta",
-  "description": "Mostra quais portas desta máquina o firewall não está protegendo, como as que o Docker publica por cima do UFW. Precisa do comando fresta instalado. Só escreve na área de transferência quando você clica em copiar.",
+  "description": "Mostra quais portas desta máquina o firewall não está protegendo, como as que o Docker publica por cima dele ou as que uma zona do firewalld libera. Funciona com UFW e firewalld. Precisa do comando fresta instalado. Só escreve na área de transferência quando você clica em copiar.",
   "url": "https://github.com/GabrielLima2803/fresta",
   "shell-version": ["46", "47", "48", "49", "50", "51"]
 }

@@ -9,12 +9,12 @@ export class Notifier {
     this._source = null;
   }
 
-  notify(finding) {
+  notify(finding, firewall) {
     const source = this._ensureSource();
     const notification = new MessageTray.Notification({
       source,
       title: `Porta exposta: ${toTitle(finding)}`,
-      body: toDetails(finding).join('. '),
+      body: toDetails(finding, firewall).join('. '),
       urgency: MessageTray.Urgency.HIGH,
     });
     notification.connect('activated', this._onActivated);

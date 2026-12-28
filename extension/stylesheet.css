@@ -15,7 +15,12 @@
   font-weight: bold;
 }
 
+.fresta-notice {
+  color: #f8e45c;
+}
+
 .fresta-headline,
+.fresta-notice,
 .fresta-detail,
 .fresta-snippet {
   max-width: 26em;

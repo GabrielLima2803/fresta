@@ -7,6 +7,7 @@ import {
   toDetails,
   toFirewallText,
   toHeadline,
+  toNotices,
   toPanel,
   toTitle,
 } from '../extension/lib/report.js';
@@ -71,9 +72,31 @@ test('o título destaca o que passa por cima do firewall', () => {
 
 test('descreve o achado e tolera valores desconhecidos', () => {
   assert.equal(toTitle(postgres), '5432 · PostgreSQL');
-  assert.match(toDetails(postgres).join(' '), /Risco alto · container pg.*Docker passa por cima/);
-  assert.match(toDetails({ verdict: 'novo', risk: 'novo' }).join(' '), /Risco desconhecido/);
-  assert.equal(toFirewallText({}), 'Estado do UFW desconhecido');
+  const { firewall } = reportWith();
+  assert.match(
+    toDetails(postgres, firewall).join(' '),
+    /Risco alto · container pg.*UFW está ativo, mas o Docker passa por cima/,
+  );
+  assert.match(
+    toDetails({ verdict: 'novo', risk: 'novo' }).join(' '),
+    /Risco desconhecido.*não deu para saber/,
+  );
+  assert.equal(toFirewallText({}), 'Estado do firewall desconhecido');
+  assert.deepEqual(toNotices({}), []);
+});
+
+test('com firewalld, diz qual zona libera a porta', () => {
+  const allowed = { ...postgres, verdict: 'allowed', zones: ['FedoraWorkstation'] };
+  const report = reportWith({
+    firewall: { name: 'firewalld', state: 'active', notices: ['zona permissiva'] },
+    findings: [allowed],
+  });
+  assert.equal(toFirewallText(report), 'firewalld ativo');
+  assert.deepEqual(toNotices(report), ['zona permissiva']);
+  assert.equal(toHeadline(report), '1 porta exposta com o firewall ativo');
+  const mixed = { ...report, findings: [allowed, { ...allowed, id: 'v', verdict: 'vpn' }] };
+  assert.equal(toHeadline(mixed), '2 portas expostas na rede', 'o título conta o mesmo que o ícone');
+  assert.match(toDetails(allowed, report.firewall).join(' '), /a zona FedoraWorkstation libera esta porta/);
 });
 
 test('só notifica portas que surgiram depois da primeira leitura', () => {

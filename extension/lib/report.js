@@ -9,17 +9,21 @@ const PANEL_BY_STATUS = {
   exposed: { icon: 'security-low-symbolic', style: 'fresta-danger' },
 };
 
+const FIREWALL_NAMES = { ufw: 'UFW', firewalld: 'firewalld' };
+
 const FIREWALL_TEXTS = {
-  active: 'UFW ativo',
-  inactive: 'UFW desligado',
-  absent: 'UFW não instalado',
-  unknown: 'Estado do UFW desconhecido',
+  active: (name) => `${name} ativo`,
+  inactive: (name) => `${name} desligado`,
+  absent: () => 'Nenhum firewall encontrado (UFW ou firewalld)',
+  unknown: (name) => `Estado do ${name} desconhecido`,
 };
 
 const VERDICT_TEXTS = {
-  bypass: 'O UFW está ativo, mas o Docker passa por cima dele nesta porta.',
-  open: 'Qualquer máquina que alcance esta na rede pode conectar.',
-  unknown: 'Exposta, e não deu para saber se o UFW protege.',
+  allowed: ({ name, zones }) => `O ${name} está ativo, mas a zona ${zones} libera esta porta.`,
+  bypass: ({ name }) => `O ${name} está ativo, mas o Docker passa por cima dele nesta porta.`,
+  vpn: () => 'Quem está na sua rede Tailscale pode conectar.',
+  open: () => 'Qualquer máquina que alcance esta na rede pode conectar.',
+  unknown: () => 'Exposta, e não deu para saber se o firewall protege.',
 };
 
 const RISK_TEXTS = { critical: 'crítico', high: 'alto', medium: 'médio', low: 'baixo' };
@@ -56,6 +60,8 @@ export function toHeadline(report) {
   const pending = findingsNeedingAttention(report);
   const bypassed = pending.filter((finding) => finding.verdict === 'bypass').length;
   if (bypassed > 0) return `${countPorts(bypassed)} por cima do firewall`;
+  const isAllAllowed = pending.length > 0 && pending.every((finding) => finding.verdict === 'allowed');
+  if (isAllAllowed) return `${countPorts(pending.length)} com o firewall ativo`;
   if (pending.length > 0) return `${countPorts(pending.length)} na rede`;
   if (report.status === 'unknown') return 'Análise incompleta';
   if (report.status === 'trusted') return 'Só portas confiáveis expostas';
@@ -66,18 +72,29 @@ function countPorts(count) {
   return count === 1 ? '1 porta exposta' : `${count} portas expostas`;
 }
 
-export function toFirewallText(report) {
-  return FIREWALL_TEXTS[report.firewall?.state] ?? FIREWALL_TEXTS.unknown;
+export function toFirewallText({ firewall }) {
+  const describe = FIREWALL_TEXTS[firewall?.state] ?? FIREWALL_TEXTS.unknown;
+  return describe(toFirewallName(firewall));
+}
+
+/** Avisos sobre o próprio firewall, como uma zona que libera quase tudo. */
+export function toNotices({ firewall }) {
+  return firewall?.notices ?? [];
+}
+
+function toFirewallName(firewall) {
+  return FIREWALL_NAMES[firewall?.name] ?? 'firewall';
 }
 
 export function toTitle(finding) {
   return `${finding.port} · ${finding.service}`;
 }
 
-export function toDetails(finding) {
+export function toDetails(finding, firewall) {
+  const describe = VERDICT_TEXTS[finding.verdict] ?? VERDICT_TEXTS.unknown;
   return [
     `Risco ${RISK_TEXTS[finding.risk] ?? 'desconhecido'} · ${toOwner(finding)}`,
-    VERDICT_TEXTS[finding.verdict] ?? VERDICT_TEXTS.unknown,
+    describe({ name: toFirewallName(firewall), zones: finding.zones?.join(', ') }),
   ];
 }
 

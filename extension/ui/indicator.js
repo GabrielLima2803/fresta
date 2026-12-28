@@ -15,6 +15,7 @@ import {
   toDetails,
   toFirewallText,
   toHeadline,
+  toNotices,
   toPanel,
   toTitle,
   trustedFindings,
@@ -75,7 +76,9 @@ export const Indicator = GObject.registerClass(
       if (output === this._lastOutput) return;
 
       const report = parseReport(output);
-      for (const finding of findNew(report, this._seenIds)) this._notifier.notify(finding);
+      for (const finding of findNew(report, this._seenIds)) {
+        this._notifier.notify(finding, report.firewall);
+      }
       this._seenIds = new Set(findingsNeedingAttention(report).map((finding) => finding.id));
 
       this._showPanel(toPanel(report));
@@ -95,15 +98,16 @@ export const Indicator = GObject.registerClass(
       this.menu.removeAll();
       this._addText(toHeadline(report), 'fresta-headline');
       this._addText(toFirewallText(report), 'fresta-detail');
+      for (const notice of toNotices(report)) this._addText(notice, 'fresta-notice');
       for (const note of report.incomplete) this._addText(`Análise incompleta: ${note}`, 'fresta-detail');
 
       const pending = findingsNeedingAttention(report);
       if (pending.length > 0) this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-      for (const finding of pending) this._addFinding(finding);
+      for (const finding of pending) this._addFinding(finding, report.firewall);
 
       const trusted = trustedFindings(report);
       if (trusted.length > 0) this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Confiáveis'));
-      for (const finding of trusted) this._addFinding(finding);
+      for (const finding of trusted) this._addFinding(finding, report.firewall);
 
       this._addRefreshAction();
     }
@@ -117,9 +121,9 @@ export const Indicator = GObject.registerClass(
       this._addRefreshAction();
     }
 
-    _addFinding(finding) {
+    _addFinding(finding, firewall) {
       const item = new PopupMenu.PopupSubMenuMenuItem(toTitle(finding));
-      for (const detail of toDetails(finding)) this._addText(detail, 'fresta-detail', item.menu);
+      for (const detail of toDetails(finding, firewall)) this._addText(detail, 'fresta-detail', item.menu);
 
       if (finding.trusted) {
         item.menu.addAction('Voltar a alertar', () => this._changeTrust(this._cli.untrust(finding.id)));
