@@ -58,7 +58,7 @@ Com firewalld, o Docker também passa por cima das zonas, a menos que você ligu
 
 - **Avisa quando o Docker passa por cima do firewall**, porta por porta.
 - **Lê as regras do firewalld**, sem root em desktops, e diz qual zona libera cada porta.
-- **Separa o que só a sua Tailscale alcança** do que está aberto na rede local.
+- **Separa o que escuta só na Tailscale** do que está aberto na rede local.
 - **Dá mais peso ao que é mais grave:** um Redis exposto é crítico, um servidor
   de desenvolvimento é médio.
 - **Notifica só o que é novo.** Portas que você marcou como confiáveis param de alertar.
@@ -124,10 +124,11 @@ Limitações conhecidas:
   "não deu para saber", e bloqueios só para uma origem ou só para IPv4 são ignorados.
   Regras diretas (`--direct`) não são lidas, porque exigem root: se uma delas abrir
   uma porta, o Fresta pode dizer "bloqueada" sem ela estar.
-- **`StrictForwardPorts`:** versões recentes do firewalld só mostram essa opção a
-  administradores. Sem root, o alerta sobre o Docker continua mesmo com ela ligada.
+- **`StrictForwardPorts`:** o alerta sobre o Docker continua mesmo com essa opção do
+  firewalld ligada, porque não dá para confirmar sem root que ela está valendo.
 - **UFW e firewalld ativos juntos:** só as regras do firewalld são consideradas.
-- **Tailscale:** as ACLs da sua rede não são consultadas.
+- **Tailscale:** as ACLs da sua rede não são consultadas. Uma máquina na mesma rede
+  local ainda pode tentar chegar ao endereço da Tailscale por uma rota manual.
 - **O serviço é um palpite** pela porta padrão, não uma inspeção.
 - **UDP só aparece quando publicado pelo Docker.**
 - **Docker abaixo da 28.0:** portas publicadas em `127.0.0.1` ainda podiam ser
