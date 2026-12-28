@@ -3,7 +3,7 @@ BIN_DIR ?= $(HOME)/.local/bin
 EXTENSIONS_DIR := $(HOME)/.local/share/gnome-shell/extensions
 UUID := fresta@gabriellima2803.github.io
 
-.PHONY: help build check lint test e2e e2e-firewalld fmt install uninstall
+.PHONY: help build check lint test e2e e2e-firewalld fmt dist install uninstall
 
 help:
 	@echo "Targets disponíveis:"
@@ -13,6 +13,7 @@ help:
 	@echo "  make check      -> tudo que o CI roda sem root: lint e testes"
 	@echo "  make e2e        -> prova o desvio do UFW com Docker real (pede sudo)"
 	@echo "  make e2e-firewalld -> o mesmo com firewalld, num container isolado (pede Docker)"
+	@echo "  make dist       -> gera os pacotes da release em ./dist"
 	@echo "  make fmt        -> formata Go, JS e JSON"
 
 build:
@@ -44,6 +45,27 @@ e2e-firewalld: build
 fmt: node_modules
 	golangci-lint fmt ./...
 	npm run --silent format
+
+# As datas fixas deixam o pacote igual a cada geração do mesmo commit.
+DIST_DATE = $(shell git log -1 --format=%cI)
+
+dist:
+	rm -rf dist
+	set -e; for arch in amd64 arm64; do \
+		package=fresta-linux-$$arch; \
+		mkdir -p dist/$$package; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$(VERSION)" -o dist/$$package/fresta ./cmd/fresta; \
+		cp -r extension dist/extension; \
+		find dist/extension -exec touch --date="$(DIST_DATE)" {} +; \
+		(cd dist/extension && find . -type f | LC_ALL=C sort | TZ=UTC zip -qX ../$$package/$(UUID).shell-extension.zip -@); \
+		rm -r dist/extension; \
+		cp install.sh LICENSE README.md README.pt-BR.md dist/$$package/; \
+		tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$(DIST_DATE)" \
+			-C dist -cf - $$package | gzip -n >dist/$$package.tar.gz; \
+		rm -r dist/$$package; \
+	done
+	cd dist && sha256sum *.tar.gz >checksums.txt
 
 install: build
 	install -Dm755 bin/fresta $(BIN_DIR)/fresta
