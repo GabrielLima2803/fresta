@@ -15,7 +15,7 @@ cmd/fresta/          entrada: repassa os argumentos e o código de saída
 internal/
 ├── cli/             comandos e opções, sem regra de negócio
 ├── scan/            orquestra os coletores
-├── collector/       adaptadores: /proc, ufw.conf e Docker → tipos do domínio
+├── collector/       adaptadores: /proc, UFW, firewalld e Docker → tipos do domínio
 ├── domain/          tipos e regras puras: veredito, risco e correção
 ├── trust/           lista de confiança em disco
 └── report/          apresentação: JSON e terminal
@@ -46,9 +46,11 @@ sentido dele exige aumentar `schemaVersion` nos dois lados.
    vira "nenhuma porta exposta".
 4. **Texto externo passa por `safeText()`** no coletor: nome de processo e labels
    de container são escolhidos por terceiros.
-5. **O trecho para copiar só tem texto fixo e números.** Nome de container nunca
-   vira comando.
-6. **Nada de shell.** A extensão usa `Gio.Subprocess` com lista de argumentos.
+5. **O trecho para copiar só tem texto fixo, números e nomes de zona validados.**
+   Nome de container nunca vira comando.
+6. **Nada de shell.** Extensão e comando passam listas de argumentos. O único
+   processo que o comando executa é o `busctl`, para consultar o firewalld, sem
+   iniciar serviços nem pedir senha.
 7. **Zero dependências em Go.** As de desenvolvimento têm versão exata, e as
    Actions são fixadas por hash.
 
@@ -62,7 +64,8 @@ sentido dele exige aumentar `schemaVersion` nos dois lados.
 - O nome diz o comportamento: `TestDockerParadoNaoEAcordado`.
 - Coletores são testados com saídas reais (`testdata/`), sem acessar a rede.
 - Todo bug corrigido ganha um teste que falharia antes da correção.
-- `make e2e` confirma com UFW e Docker reais que o veredito bate com a rede.
+- `make e2e` (UFW) e `make e2e-firewalld` confirmam, com firewalls e Docker reais,
+  que o veredito bate com a rede.
 
 ## Git
 

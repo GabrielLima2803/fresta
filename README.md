@@ -3,7 +3,7 @@
 # Fresta
 
 **Seu firewall está ativo. Seu banco está exposto mesmo assim.**
-Um ícone na barra do GNOME que mostra o que o UFW não está protegendo.
+Um ícone na barra do GNOME que mostra o que o UFW ou o firewalld não está protegendo.
 
 <img src="docs/menu.png" alt="Menu do Fresta: Redis e PostgreSQL expostos por cima do firewall, com a correção pronta para copiar" width="420">
 
@@ -12,6 +12,10 @@ Um ícone na barra do GNOME que mostra o que o UFW não está protegendo.
 > _fresta_: abertura estreita por onde algo passa sem ser notado.
 
 ## O problema
+
+Firewall ativo não quer dizer porta fechada. Há dois jeitos comuns de se enganar.
+
+### O Docker passa por cima do firewall
 
 Com o UFW ativo e bloqueando conexões de entrada, rode:
 
@@ -35,13 +39,30 @@ Do ponto de vista de um vizinho na rede, com o UFW ativo:
   ok processo comum em 0.0.0.0: bloqueado
 ```
 
+### A zona do firewalld já libera quase tudo
+
+No Fedora Workstation, o firewalld vem ativo. Só que a zona padrão libera as portas
+1025 a 65535, justamente onde ficam bancos e servidores de desenvolvimento:
+
+```
+$ fresta scan
+Firewall: firewalld ativo
+A zona FedoraWorkstation libera 64512 das 65535 portas TCP: nelas, o firewall não bloqueia nada.
+```
+
+Com firewalld, o Docker também passa por cima das zonas, a menos que você ligue o
+`StrictForwardPorts`. O `make e2e-firewalld` prova os dois casos num container isolado
+([`test/e2e/firewalld.sh`](test/e2e/firewalld.sh)).
+
 ## O que ele faz
 
-- **Avisa quando o Docker passa por cima do UFW**, porta por porta.
+- **Avisa quando o Docker passa por cima do firewall**, porta por porta.
+- **Lê as regras do firewalld**, sem root em desktops, e diz qual zona libera cada porta.
+- **Separa o que só a sua Tailscale alcança** do que está aberto na rede local.
 - **Dá mais peso ao que é mais grave:** um Redis exposto é crítico, um servidor
   de desenvolvimento é médio.
 - **Notifica só o que é novo.** Portas que você marcou como confiáveis param de alertar.
-- **Entrega a correção pronta** para `docker run` ou Compose.
+- **Entrega a correção pronta** para `docker run`, Compose ou `firewall-cmd`.
 - **Não pede root nem o grupo `docker`**, que equivale a root. Sem acesso à API
   do Docker, ele descobre as portas pelos argumentos do `docker-proxy`.
 
@@ -67,7 +88,7 @@ Saia da sessão, entre de novo e ative:
 gnome-extensions enable fresta@gabriellima2803.github.io
 ```
 
-Testado no GNOME 46, 50 e 51. As versões 47 a 49 devem funcionar, mas não foram testadas.
+Testado no GNOME 46, 48, 50 e 51. As versões 47 e 49 devem funcionar, mas não foram testadas.
 
 ## No terminal
 
@@ -93,9 +114,20 @@ Limitações conhecidas:
 - **Regras próprias não são lidas.** Se você já corrigiu o Docker com regras na
   chain `DOCKER-USER` (ou com o [ufw-docker](https://github.com/chaifeng/ufw-docker)),
   o alerta continua. Ler essas regras exige root. Marque a porta como confiável.
-- **Só conhece o UFW.** Com firewalld ou nftables puro, ele diz "UFW não instalado".
-- **"Sujeita às regras do UFW" não quer dizer bloqueada:** você pode ter liberado
-  a porta, e a lista de regras também exige root.
+- **Só conhece UFW e firewalld.** Com nftables puro, ele diz que não achou firewall.
+- **UFW: "sujeita às regras" não quer dizer bloqueada.** Você pode ter liberado a
+  porta, e a lista de regras exige root.
+- **firewalld em servidores:** a política padrão só deixa administradores lerem as
+  regras. Sem root, o Fresta avisa que não deu para saber; com `sudo fresta scan`,
+  ele lê. Na política de desktop, como a do Fedora Workstation, não precisa.
+- **firewalld: na dúvida, alerta.** Regras avançadas que liberam por origem viram
+  "não deu para saber", e bloqueios só para uma origem ou só para IPv4 são ignorados.
+  Regras diretas (`--direct`) não são lidas, porque exigem root: se uma delas abrir
+  uma porta, o Fresta pode dizer "bloqueada" sem ela estar.
+- **`StrictForwardPorts`:** versões recentes do firewalld só mostram essa opção a
+  administradores. Sem root, o alerta sobre o Docker continua mesmo com ela ligada.
+- **UFW e firewalld ativos juntos:** só as regras do firewalld são consideradas.
+- **Tailscale:** as ACLs da sua rede não são consultadas.
 - **O serviço é um palpite** pela porta padrão, não uma inspeção.
 - **UDP só aparece quando publicado pelo Docker.**
 - **Docker abaixo da 28.0:** portas publicadas em `127.0.0.1` ainda podiam ser
@@ -109,7 +141,8 @@ Limitações conhecidas:
 ```
 /proc/net/tcp ─┐
 Docker API ────┼─► fresta (Go, sem dependências) ─► JSON ─► extensão (GJS)
-ufw.conf ──────┘
+ufw.conf ──────┤
+firewalld ─────┘
 ```
 
 O comando coleta e decide; a extensão só exibe. A estrutura e as regras do código
