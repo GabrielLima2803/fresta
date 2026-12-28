@@ -18,6 +18,8 @@ internal/
 ├── collector/       adaptadores: /proc, UFW, firewalld e Docker → tipos do domínio
 ├── domain/          tipos e regras puras: veredito, risco e correção
 ├── trust/           lista de confiança em disco
+├── history/         histórico de exposição em disco
+├── jsonfile/        gravação atômica, usada pelos dois
 └── report/          apresentação: JSON e terminal
 extension/
 ├── lib/report.js    regras de apresentação puras, testadas no Node
@@ -30,7 +32,8 @@ As dependências só apontam para dentro. **Nunca no sentido contrário.**
 ```
 cli → scan → collector → domain
 cli → report → domain
-cli → trust
+cli → trust → jsonfile
+cli → history → domain, jsonfile
 ```
 
 O JSON é o contrato entre o comando e a extensão. Remover um campo ou mudar o

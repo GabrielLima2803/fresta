@@ -2,177 +2,175 @@
 
 # Fresta
 
-**Seu firewall está ativo. Seu banco pode estar exposto mesmo assim.**
+English · [Português](README.pt-BR.md)
 
-Extensão do GNOME e comando de terminal que mostram as portas que o UFW ou o
-firewalld não estão protegendo, e como fechar cada uma.
+**Your firewall is on. Your database may be exposed anyway.**
+
+A GNOME extension and a command-line tool that show which ports UFW or firewalld
+is not protecting, and how to close each one.
 
 [![CI](https://github.com/GabrielLima2803/fresta/actions/workflows/ci.yml/badge.svg)](https://github.com/GabrielLima2803/fresta/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/GabrielLima2803/fresta?color=green)](https://github.com/GabrielLima2803/fresta/releases/latest)
 ![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)
-![GNOME 46 a 51](https://img.shields.io/badge/GNOME-46%20a%2051-4A86CF?logo=gnome&logoColor=white)
-[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
+![GNOME 46 to 51](https://img.shields.io/badge/GNOME-46%20to%2051-4A86CF?logo=gnome&logoColor=white)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-<img src="docs/demo.gif" alt="Um container Redis é publicado na rede. O ícone do Fresta fica vermelho, uma notificação avisa que o Docker passou por cima do firewall, e o menu mostra a correção. Com o container recriado em 127.0.0.1, o ícone volta a ficar verde." width="840">
+<img src="docs/demo.gif" alt="A Redis container is published to the network. The Fresta icon turns red, a notification says Docker went around the firewall, and the menu shows the fix. Once the container is recreated on 127.0.0.1, the icon turns green again." width="840">
 
-<sub>Extensão real no GNOME 48. O terminal é ilustrativo, e as varreduras vieram de firewalld e Docker reais em um laboratório isolado.</sub>
+<sub>The real extension on GNOME 48. The terminal is illustrative, and the scans came from real firewalld and Docker in an isolated lab.</sub>
 
-[O problema](#o-problema) · [O que ele faz](#o-que-ele-faz) · [Instalação](#instalação) · [No terminal](#no-terminal) · [Modelo de ameaça](#modelo-de-ameaça)
+[The problem](#the-problem) · [What it does](#what-it-does) · [Installation](#installation) · [Command line](#command-line) · [Threat model](#threat-model)
 
 </div>
 
-> _fresta_: abertura estreita por onde algo passa sem ser notado.
+> _fresta_ (Portuguese): a narrow gap that something slips through unnoticed.
 
-## O problema
+The interface is in Brazilian Portuguese only, for now.
 
-Firewall ativo não quer dizer porta fechada. Há dois jeitos comuns de se enganar.
+## The problem
 
-### O Docker passa por cima do firewall
+An active firewall does not mean a closed port. There are two common ways to be fooled.
 
-Com o UFW ativo e bloqueando conexões de entrada, rode:
+### Docker goes around the firewall
+
+With UFW on and blocking incoming connections, run:
 
 ```bash
 docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=dev postgres
 ```
 
-O banco fica acessível para a rede inteira. O Docker redireciona o tráfego na
-tabela `nat`, antes das regras do UFW, e isso está
-[na documentação dele](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
-O `ufw status` não mostra nada de errado.
+The database is now reachable from the whole network. Docker redirects the traffic
+in the `nat` table, before UFW's rules, as
+[its own documentation says](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+`ufw status` shows nothing unusual.
 
-Este repositório prova o comportamento com UFW e Docker reais, em namespaces
-isolados, sem mexer no seu firewall ([`test/e2e/bypass.sh`](test/e2e/bypass.sh)):
+This repository proves it with real UFW and Docker in isolated namespaces, without
+touching your firewall: `make e2e` ([`test/e2e/bypass.sh`](test/e2e/bypass.sh)).
 
-```
-$ make e2e
-Do ponto de vista de um vizinho na rede, com o UFW ativo:
-  ok container publicado em 0.0.0.0: alcancado
-  ok container publicado em 127.0.0.1: bloqueado
-  ok processo comum em 0.0.0.0: bloqueado
-```
+### The firewalld zone already allows almost everything
 
-### A zona do firewalld já libera quase tudo
+Fedora Workstation ships with firewalld on. But its default zone allows ports 1025 to
+65535, which is exactly where databases and development servers live. Fresta reports
+that this zone allows 64512 of the 65535 TCP ports.
 
-No Fedora Workstation, o firewalld vem ativo. Só que a zona padrão libera as portas
-1025 a 65535, justamente onde ficam bancos e servidores de desenvolvimento:
-
-```
-$ fresta scan
-Firewall: firewalld ativo
-A zona FedoraWorkstation libera 64512 das 65535 portas TCP: nelas, o firewall não bloqueia nada.
-```
-
-Com firewalld, o Docker também passa por cima das zonas, a menos que você ligue o
-`StrictForwardPorts`. O `make e2e-firewalld` prova os dois casos num container isolado
+With firewalld, Docker also goes around the zones unless you turn on
+`StrictForwardPorts`. `make e2e-firewalld` proves both cases in an isolated container
 ([`test/e2e/firewalld.sh`](test/e2e/firewalld.sh)).
 
-## O que ele faz
+## What it does
 
-- **Avisa quando o Docker passa por cima do firewall**, porta por porta.
-- **Lê as regras do firewalld**, sem root em desktops, e diz qual zona libera cada porta.
-- **Separa o que escuta só na Tailscale** do que está aberto na rede local.
-- **Dá mais peso ao que é mais grave:** um Redis exposto é crítico, um servidor
-  de desenvolvimento é médio.
-- **Notifica só o que é novo.** Portas que você marcou como confiáveis param de alertar.
-- **Entrega a correção pronta** para `docker run`, Compose ou `firewall-cmd`.
-- **Não pede root nem o grupo `docker`**, que equivale a root. Sem acesso à API
-  do Docker, ele descobre as portas pelos argumentos do `docker-proxy`.
+- **Warns when Docker goes around the firewall**, port by port.
+- **Reads the firewalld rules**, without root on desktops, and names the zone that
+  allows each port.
+- **Separates what only listens on Tailscale** from what is open on the local network.
+- **Ranks by severity:** an exposed Redis is critical, a development server is medium.
+- **Notifies only about what is new.** Ports you mark as trusted stop alerting.
+- **Keeps a history:** when each port became exposed, when it stopped, and which
+  container or process was behind it.
+- **Hands you the fix** for `docker run`, Compose or `firewall-cmd`.
+- **Does not ask for root or the `docker` group**, which is equivalent to root. Without
+  access to the Docker API, it finds the ports in the arguments of `docker-proxy`.
 
-| Ícone    | Significado                                                    |
-| -------- | -------------------------------------------------------------- |
-| Verde    | nenhuma porta exposta                                          |
-| Amarelo  | só portas confiáveis expostas, ou a análise ficou incompleta   |
-| Vermelho | há portas expostas que você não aprovou (o número diz quantas) |
+| Icon   | Meaning                                                           |
+| ------ | ----------------------------------------------------------------- |
+| Green  | no exposed ports                                                  |
+| Yellow | only trusted ports are exposed, or the analysis was incomplete    |
+| Red    | there are exposed ports you have not approved (the number counts them) |
 
 <p align="center">
-  <img src="docs/menu.png" alt="Menu do Fresta com o Redis exposto, o risco, o motivo e a correção pronta para copiar" width="400">
+  <img src="docs/menu.png" alt="Fresta menu with Redis exposed, its risk, the reason and a fix ready to copy" width="400">
 </p>
 
-## Instalação
+## Installation
 
-Precisa de Go 1.26+, GNOME Shell 46 a 51 e `make`.
+Download the [latest release](https://github.com/GabrielLima2803/fresta/releases/latest).
+No root needed:
 
 ```bash
-git clone https://github.com/GabrielLima2803/fresta.git
-cd fresta
-make install
+curl -LO https://github.com/GabrielLima2803/fresta/releases/latest/download/fresta-linux-amd64.tar.gz
+tar xzf fresta-linux-amd64.tar.gz
+./fresta-linux-amd64/install.sh
 ```
 
-Saia da sessão, entre de novo e ative:
+On ARM, replace `amd64` with `arm64`. The packages are built by GitHub Actions with a
+provenance attestation, which you can check with the GitHub CLI:
+
+```bash
+gh attestation verify fresta-linux-amd64.tar.gz --repo GabrielLima2803/fresta
+```
+
+Log out, log back in and enable it:
 
 ```bash
 gnome-extensions enable fresta@gabriellima2803.github.io
 ```
 
-Testado no GNOME 46, 48, 50 e 51. As versões 47 e 49 devem funcionar, mas não foram testadas.
+Tested on GNOME 46, 48, 50 and 51. Versions 47 and 49 should work but were not tested.
 
-## No terminal
+To build it yourself, with Go 1.26+ and `make`: clone the repository and run `make install`.
 
-A extensão é só a interface. O comando funciona sozinho, inclusive em servidores:
+## Command line
+
+The extension is only the interface. The command works on its own, servers included:
 
 ```bash
-fresta scan                      # relatório legível
-fresta scan --format json        # para outras ferramentas
-fresta scan --fail-on high       # sai com código 1 se houver risco alto ou crítico
-fresta trust <id>                # para de alertar sobre uma porta
+fresta scan                      # readable report
+fresta scan --format json        # for other tools
+fresta scan --fail-on high       # exits with code 1 on high or critical risk
+fresta scan --record             # also saves what changed to the history
+fresta history                   # shows when each port became exposed
+fresta trust <id>                # stops alerting about a port
 ```
 
-## Modelo de ameaça
+## Threat model
 
-**Protege contra** engano: a porta que você abriu para testar e esqueceu, ou que
-achou que o firewall cobria.
+**It protects against** mistakes: the port you opened for a test and forgot, or the one
+you thought the firewall covered.
 
-**Não protege contra** um invasor que já está na máquina, e **não bloqueia nada**:
-ele só mostra e sugere.
+**It does not protect against** an attacker who is already on the machine, and it
+**does not block anything**: it only shows and suggests.
 
-Limitações conhecidas:
+Main limitations:
 
-- **Regras próprias não são lidas.** Se você já corrigiu o Docker com regras na
-  chain `DOCKER-USER` (ou com o [ufw-docker](https://github.com/chaifeng/ufw-docker)),
-  o alerta continua. Ler essas regras exige root. Marque a porta como confiável.
-- **Só conhece UFW e firewalld.** Com nftables puro, ele diz que não achou firewall.
-- **UFW: "sujeita às regras" não quer dizer bloqueada.** Você pode ter liberado a
-  porta, e a lista de regras exige root.
-- **firewalld em servidores:** a política padrão só deixa administradores lerem as
-  regras. Sem root, o Fresta avisa que não deu para saber; com `sudo fresta scan`,
-  ele lê. Na política de desktop, como a do Fedora Workstation, não precisa.
-- **firewalld: na dúvida, alerta.** Regras avançadas que liberam por origem viram
-  "não deu para saber", e bloqueios só para uma origem ou só para IPv4 são ignorados.
-  Regras diretas (`--direct`) não são lidas, porque exigem root: se uma delas abrir
-  uma porta, o Fresta pode dizer "bloqueada" sem ela estar.
-- **`StrictForwardPorts`:** o alerta sobre o Docker continua mesmo com essa opção do
-  firewalld ligada, porque não dá para confirmar sem root que ela está valendo.
-- **UFW e firewalld ativos juntos:** só as regras do firewalld são consideradas.
-- **Tailscale:** as ACLs da sua rede não são consultadas. Uma máquina na mesma rede
-  local ainda pode tentar chegar ao endereço da Tailscale por uma rota manual.
-- **O serviço é um palpite** pela porta padrão, não uma inspeção.
-- **UDP só aparece quando publicado pelo Docker.**
-- **Docker abaixo da 28.0:** portas publicadas em `127.0.0.1` ainda podiam ser
-  alcançadas por máquinas no mesmo segmento de rede
-  ([moby#45610](https://github.com/moby/moby/issues/45610)). O Fresta não verifica a versão.
-- **Portas abertas com a tela bloqueada não geram notificação**, porque o GNOME
-  desliga as extensões nessa hora. O ícone mostra o estado certo ao desbloquear.
+- **Custom rules are not read.** If you already fixed Docker with the `DOCKER-USER` chain
+  or [ufw-docker](https://github.com/chaifeng/ufw-docker), the alert stays. Mark the port
+  as trusted.
+- **UFW rules need root to read**, so Fresta says "subject to the rules", not "blocked".
+- **firewalld on servers** only lets administrators read the rules. Without root, Fresta
+  says it could not tell. Use `sudo fresta scan` there.
+- **firewalld direct rules (`--direct`) are not read.** If one of them opens a port,
+  Fresta may say "blocked" when it is not.
+- **Plain nftables is not supported.**
+- **The service name is a guess** based on the default port.
+- **UDP ports only show up when published by Docker.**
+- **The history depends on the scans.** The extension scans every 15 seconds, so a port
+  that opens and closes in between is missed. It stays on your machine, in
+  `~/.local/state/fresta/history.json`.
 
-## Como funciona
+The [Portuguese version](README.pt-BR.md#modelo-de-ameaça) has the full list. To report a
+vulnerability, see [SECURITY.md](SECURITY.md).
+
+## How it works
 
 ```
 /proc/net/tcp ─┐
-Docker API ────┼─► fresta (Go, sem dependências) ─► JSON ─► extensão (GJS)
+Docker API ────┼─► fresta (Go, no dependencies) ─► JSON ─► extension (GJS)
 ufw.conf ──────┤
 firewalld ─────┘
 ```
 
-O comando coleta e decide; a extensão só exibe. A estrutura e as regras do código
-estão em [CONVENTIONS.md](CONVENTIONS.md).
+The command collects and decides; the extension only displays. The structure and the code
+rules are in [CONVENTIONS.md](CONVENTIONS.md) (in Portuguese).
 
-## Projetos parecidos
+## Similar projects
 
-- [Ports View](https://github.com/ScriptSmith/ports-view): lista todas as portas em
-  escuta na barra do GNOME, separando locais de expostas.
-- [ufw-docker](https://github.com/chaifeng/ufw-docker): corrige as regras para o UFW
-  valer também para containers. É um bom próximo passo depois de um alerta.
-- [OpenSnitch](https://github.com/evilsocket/opensnitch): firewall por aplicativo,
-  focado em conexões de saída.
+- [Ports View](https://github.com/ScriptSmith/ports-view): lists every listening port in
+  the GNOME panel, separating local from exposed ones.
+- [ufw-docker](https://github.com/chaifeng/ufw-docker): fixes the rules so UFW applies to
+  containers too. A good next step after an alert.
+- [OpenSnitch](https://github.com/evilsocket/opensnitch): a per-application firewall
+  focused on outgoing connections.
 
-## Licença
+## License
 
 [MIT](LICENSE)
