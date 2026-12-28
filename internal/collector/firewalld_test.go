@@ -29,18 +29,14 @@ func fakeBus(overrides map[string]string) func(context.Context, ...string) ([]by
 		"getServiceSettings2 netbios-ns":     `{"type":"a{sv}","data":[{"ports":{"type":"a(ss)","data":[["137","udp"]]}}]}`,
 		"getActivePolicies":                  `{"type":"a{sa{sas}}","data":[{"allow-host-ipv6":{"ingress_zones":["ANY"],"egress_zones":["HOST"]},"docker-forwarding":{"ingress_zones":["ANY"],"egress_zones":["docker"]}}]}`,
 		"getPolicySettings allow-host-ipv6":  hostIPv6,
-		"StrictForwardPorts":                 `{"type":"s","data":"no"}`,
 	}
 	for key, reply := range overrides {
 		replies[key] = reply
 	}
 	return func(_ context.Context, args ...string) ([]byte, error) {
-		key := args[len(args)-1]
-		if args[0] == "call" {
-			key = args[4]
-			if len(args) > 5 {
-				key += " " + args[6]
-			}
+		key := args[4]
+		if len(args) > 5 {
+			key += " " + args[6]
 		}
 		reply, ok := replies[key]
 		if !ok {
@@ -165,37 +161,26 @@ func TestRegrasAvancadas(t *testing.T) {
 	}
 }
 
-func TestRedirecionamentoEPortaDeOrigemContamComoLiberados(t *testing.T) {
+func TestRedirecionamentoEPortaDeOrigem(t *testing.T) {
 	var settings ruleSettings
-	settings.ForwardPorts.Data = [][4]string{{"80", "tcp", "8080", ""}, {"443", "tcp", "8443", "10.0.0.2"}}
+	settings.ForwardPorts.Data = [][4]string{{"80", "tcp", "8080", ""}, {"443", "tcp", "", "10.0.0.2"}}
 	settings.SourcePorts.Data = [][2]string{{"53", "udp"}}
 	zone, err := ruleReader{}.toZone("z", settings)
-	want := []domain.PortRange{
-		{Protocol: domain.UDP, First: 0, Last: 65535},
-		{Protocol: domain.TCP, First: 80, Last: 80},
+	wantForwarded := []domain.PortRange{
 		{Protocol: domain.TCP, First: 8080, Last: 8080},
 		{Protocol: domain.TCP, First: 443, Last: 443},
 	}
-	if err != nil || !reflect.DeepEqual(zone.Open, want) {
-		t.Errorf("liberadas = %+v, err = %v", zone.Open, err)
+	wantOpen := []domain.PortRange{{Protocol: domain.UDP, First: 0, Last: 65535}}
+	if err != nil || !reflect.DeepEqual(zone.Forwarded, wantForwarded) || !reflect.DeepEqual(zone.Open, wantOpen) {
+		t.Errorf("zona = %+v, err = %v", zone, err)
 	}
 }
 
-func TestStrictForwardPortsSemRespostaMantemOAlerta(t *testing.T) {
-	tests := map[string]struct {
-		reply string
-		want  bool
-	}{
-		"ligado":     {`{"type":"s","data":"yes"}`, true},
-		"desligado":  {`{"type":"s","data":"no"}`, false},
-		"sem acesso": {``, false},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			got, err := runningFirewalld(t, map[string]string{"StrictForwardPorts": tt.reply}).State(context.Background())
-			if err != nil || got.FiltersContainers != tt.want {
-				t.Errorf("FiltersContainers = %v, err = %v", got.FiltersContainers, err)
-			}
-		})
+func TestProtocoloEmOutrasGrafias(t *testing.T) {
+	tests := map[string]domain.Protocol{"tcp": domain.TCP, "TCP": domain.TCP, "6": domain.TCP, "17": domain.UDP, "gre": "gre"}
+	for input, want := range tests {
+		if got := toProtocol(input); got != want {
+			t.Errorf("toProtocol(%q) = %q, esperado %q", input, got, want)
+		}
 	}
 }

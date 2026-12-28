@@ -63,7 +63,6 @@ func (f Firewalld) State(ctx context.Context) (domain.Firewall, error) {
 		return firewall, err
 	}
 	firewall.Zones = zones
-	firewall.FiltersContainers = reader.hasStrictForwardPorts()
 	return firewall, nil
 }
 
@@ -110,18 +109,6 @@ func (r ruleReader) call(result any, iface, method string, args ...string) error
 		return fmt.Errorf("resposta inesperada de %s", method)
 	}
 	return json.Unmarshal(reply.Data[0], result)
-}
-
-// hasStrictForwardPorts: versões antigas não têm a opção, e as novas só a mostram
-// a um administrador. Sem resposta, vale o lado seguro: manter o alerta.
-func (r ruleReader) hasStrictForwardPorts() bool {
-	output, err := r.query(r.ctx, "get-property", firewalldBus, firewalldPath+"/config",
-		firewalldBus+".config", "StrictForwardPorts")
-	if err != nil {
-		return false
-	}
-	var reply struct{ Data string }
-	return json.Unmarshal(output, &reply) == nil && reply.Data == "yes"
 }
 
 type activeZone struct {

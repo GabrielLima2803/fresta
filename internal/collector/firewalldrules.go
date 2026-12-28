@@ -1,9 +1,12 @@
 package collector
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/GabrielLima2803/fresta/internal/domain"
 )
@@ -51,7 +54,8 @@ func (r ruleReader) toZone(name string, settings ruleSettings) (domain.Zone, err
 	if err != nil {
 		return zone, err
 	}
-	zone.Open = append(append(open, fromServices...), forwarded...)
+	zone.Open = append(open, fromServices...)
+	zone.Forwarded = forwarded
 
 	for _, rule := range append(settings.ZoneRules.Data, settings.PolicyRules.Data...) {
 		if blocked, ok := parseBlockRule(rule); ok {
@@ -109,29 +113,37 @@ func (r ruleReader) serviceRanges(names []string) ([]domain.PortRange, error) {
 	return ranges, nil
 }
 
-// forwardedRanges trata porta, protocolo, porta de destino e endereço de destino.
-// Sem endereço, o destino é esta máquina, e a porta de destino fica alcançável.
+// forwardedRanges devolve os destinos dos redirecionamentos: porta, protocolo,
+// porta de destino e endereço de destino.
+//
+// O endereço é ignorado de propósito: ele pode ser desta máquina, e na dúvida a
+// porta conta como alcançável.
 func forwardedRanges(forwards [][4]string) ([]domain.PortRange, error) {
 	var ranges []domain.PortRange
 	for _, forward := range forwards {
-		port, protocol, toPort, toAddress := forward[0], forward[1], forward[2], forward[3]
-		targets := []string{port}
-		if toAddress == "" && toPort != "" {
-			targets = append(targets, toPort)
+		port, protocol, toPort := forward[0], forward[1], forward[2]
+		parsed, err := parseRange(cmp.Or(toPort, port), protocol)
+		if err != nil {
+			return nil, err
 		}
-		for _, target := range targets {
-			parsed, err := parseRange(target, protocol)
-			if err != nil {
-				return nil, err
-			}
-			ranges = append(ranges, parsed)
-		}
+		ranges = append(ranges, parsed)
 	}
 	return ranges, nil
 }
 
+// toProtocol aceita as outras grafias que o firewalld aceita: "TCP" e o número.
+func toProtocol(value string) domain.Protocol {
+	switch number, _ := strconv.Atoi(value); number {
+	case syscall.IPPROTO_TCP:
+		return domain.TCP
+	case syscall.IPPROTO_UDP:
+		return domain.UDP
+	}
+	return domain.Protocol(strings.ToLower(value))
+}
+
 func everyPort(protocol string) domain.PortRange {
-	return domain.PortRange{Protocol: domain.Protocol(protocol), First: 0, Last: 65535}
+	return domain.PortRange{Protocol: toProtocol(protocol), First: 0, Last: 65535}
 }
 
 // parseRange lê "22" ou "1025-65535".
@@ -151,7 +163,7 @@ func parseRange(ports, protocol string) (domain.PortRange, error) {
 	if err != nil {
 		return domain.PortRange{}, fmt.Errorf("porta inesperada no firewalld: %w", err)
 	}
-	return domain.PortRange{Protocol: domain.Protocol(protocol), First: first, Last: last}, nil
+	return domain.PortRange{Protocol: toProtocol(protocol), First: first, Last: last}, nil
 }
 
 // Só bloqueios que valem para qualquer origem, em IPv4 e IPv6. Com family, source

@@ -29,9 +29,6 @@ type Firewall struct {
 	// Zones são as regras de entrada que valem para quem vem de fora. Só o
 	// firewalld as mostra sem root, e nem sempre: vazio com o firewall ativo quer dizer "não sei".
 	Zones []Zone
-	// FiltersContainers: o firewall também vale para portas publicadas pelo
-	// Docker (StrictForwardPorts do firewalld).
-	FiltersContainers bool
 }
 
 // Zone é um conjunto de regras de entrada: uma zona ou uma política do firewalld.
@@ -42,6 +39,9 @@ type Zone struct {
 	AcceptsAll bool
 	Open       []PortRange
 	Blocked    []PortRange
+	// Forwarded são destinos de redirecionamentos. Quem chega por um deles não
+	// passa pelos bloqueios da porta de destino.
+	Forwarded []PortRange
 	// HasUnreadRules: há regras avançadas que poderiam abrir portas e que o
 	// Fresta não interpreta.
 	HasUnreadRules bool
@@ -61,10 +61,12 @@ func anyContains(ranges []PortRange, protocol Protocol, port uint16) bool {
 }
 
 // judge diz o que a zona faz com a porta. No firewalld, uma recusa explícita
-// vence a liberação da mesma zona.
+// vence a liberação da mesma zona, mas não um redirecionamento.
 func (z Zone) judge(protocol Protocol, port uint16) Verdict {
 	isBlocked := anyContains(z.Blocked, protocol, port)
 	switch {
+	case anyContains(z.Forwarded, protocol, port):
+		return VerdictAllowed
 	case !isBlocked && (z.AcceptsAll || anyContains(z.Open, protocol, port)):
 		return VerdictAllowed
 	case z.HasUnreadRules:

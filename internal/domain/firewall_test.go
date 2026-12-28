@@ -46,15 +46,19 @@ func TestVereditoPelasRegrasDoFirewalld(t *testing.T) {
 	}
 }
 
-func TestDockerIgnoraFirewalldSemStrictForwardPorts(t *testing.T) {
+func TestDockerIgnoraFirewalld(t *testing.T) {
 	endpoints := MergeEndpoints(nil, []PublishedPort{published("0.0.0.0", 80, 80)})
 	host := firewalld(fedora())
 	if got := Assess(endpoints, host, nobody)[0].Verdict; got != VerdictBypass {
 		t.Errorf("veredito = %s", got)
 	}
-	host.Firewall.FiltersContainers = true
-	if got := Assess(endpoints, host, nobody)[0].Verdict; got != VerdictBlocked {
-		t.Errorf("com StrictForwardPorts, veredito = %s", got)
+}
+
+func TestRedirecionamentoVenceOBloqueio(t *testing.T) {
+	zone := Zone{Name: "public", Blocked: []PortRange{{TCP, 5432, 5432}}, Forwarded: []PortRange{{TCP, 5432, 5432}}}
+	got := Assess(process("0.0.0.0", 5432), firewalld(zone), nobody)[0]
+	if got.Verdict != VerdictAllowed || got.Fix.Snippet != "" {
+		t.Errorf("veredito = %s, correção = %+v; bloquear a porta não adiantaria", got.Verdict, got.Fix)
 	}
 }
 

@@ -20,7 +20,7 @@ func recommendFix(finding Finding, firewall Firewall) *Fix {
 		return nil
 	case VerdictVPN:
 		return &Fix{
-			Summary: "Só a sua rede Tailscale alcança. Se você reconhece o serviço, marque como confiável; senão, confira o que está publicado.",
+			Summary: "O serviço escuta só no endereço da Tailscale. Se você reconhece o serviço, marque como confiável; senão, confira o que está publicado.",
 			Snippet: "tailscale serve status",
 		}
 	}
@@ -46,6 +46,11 @@ func blockFix(finding Finding) *Fix {
 	const summary = "Configure o serviço para escutar em 127.0.0.1 ou bloqueie a porta no firewalld."
 	var commands []string
 	for _, zone := range finding.Zones {
+		if anyContains(zone.Forwarded, finding.Endpoint.Protocol, finding.Endpoint.Port) {
+			return &Fix{
+				Summary: "Um redirecionamento (forward-port) do firewalld leva a esta porta. Remova-o ou configure o serviço para escutar em 127.0.0.1.",
+			}
+		}
 		if zone.IsPolicy || !safeZoneName.MatchString(zone.Name) {
 			return &Fix{Summary: summary}
 		}

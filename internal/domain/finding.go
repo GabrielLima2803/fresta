@@ -70,7 +70,7 @@ func (h Host) judge(endpoint Endpoint) (Verdict, []Zone) {
 			return VerdictOpen, nil
 		}
 		return VerdictUnknown, nil
-	case endpoint.Container != nil && !firewall.FiltersContainers:
+	case endpoint.Container != nil:
 		return VerdictBypass, nil
 	case firewall.Name == UFW:
 		return VerdictFiltered, nil

@@ -43,15 +43,16 @@ main() {
   firewall-cmd --quiet --reload
   expect 9999 bloqueado blocked "e continua após recarregar"
 
-  echo "Zona public com StrictForwardPorts=yes:"
-  # A troca de zona regrava o firewalld.conf, então vem antes da edição.
+  echo "Zona public, com regras que abrem a porta por outro caminho:"
   firewall-cmd --quiet --set-default-zone=public
-  sed -i 's/^#\?StrictForwardPorts=.*/StrictForwardPorts=yes/' /etc/firewalld/firewalld.conf
-  grep -q '^StrictForwardPorts=yes' /etc/firewalld/firewalld.conf
+  expect 9999 bloqueado blocked "processo sem regra"
+  firewall-cmd --quiet --add-rich-rule='rule port port="9999" protocol="tcp" reject'
+  firewall-cmd --quiet --add-forward-port=port=8080:proto=tcp:toport=9999
+  expect_equal alcancado "$(knock 8080)" "vizinho chega pelo redirecionamento da 8080"
+  expect_equal allowed "$(scan | verdict 9999)" "porta bloqueada, mas com redirecionamento"
   firewall-cmd --quiet --reload
-  expect_equal blocked "$(/lab/fresta scan --format json | verdict 5432)" "container em 0.0.0.0, com root"
-  # Só um administrador lê essa opção: sem root, o alerta continua por segurança.
-  expect 5432 bloqueado bypass "container em 0.0.0.0, sem root"
+  firewall-cmd --quiet --add-protocol=6
+  expect 9999 alcancado allowed "protocolo liberado pelo número"
 }
 
 create_neighbor() {
@@ -111,7 +112,7 @@ verdict() {
 
 expect_equal() {
   [[ $1 == "$2" ]] || { echo "  FALHOU $3: esperado $1, obtido ${2:-nada}" >&2; exit 1; }
-  echo "  ok $3: fresta diz $2"
+  echo "  ok $3: $2"
 }
 
 expect() {
