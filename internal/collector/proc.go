@@ -1,5 +1,5 @@
-// Package collector lê o estado da máquina (/proc, UFW e Docker) e o traduz
-// para os tipos do domínio. Nada aqui precisa de root nem executa processos.
+// Package collector lê o estado da máquina (/proc, firewall e Docker) e o
+// traduz para os tipos do domínio. Nada aqui precisa de root.
 package collector
 
 import (

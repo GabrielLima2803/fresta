@@ -13,7 +13,7 @@ const (
 )
 
 type Report struct {
-	Firewall FirewallState
+	Firewall Firewall
 	Findings []Finding
 	// Incomplete lista tudo que ficou de fora da análise. Se houver algo aqui, a
 	// ausência de achados não significa que está tudo bem.

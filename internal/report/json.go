@@ -21,8 +21,9 @@ type jsonReport struct {
 }
 
 type jsonFirewall struct {
-	Name  string               `json:"name"`
-	State domain.FirewallState `json:"state"`
+	Name    domain.FirewallName  `json:"name"`
+	State   domain.FirewallState `json:"state"`
+	Notices []string             `json:"notices"`
 }
 
 type jsonFinding struct {
@@ -33,6 +34,7 @@ type jsonFinding struct {
 	Service   string          `json:"service"`
 	Risk      domain.Risk     `json:"risk"`
 	Verdict   domain.Verdict  `json:"verdict"`
+	Zones     []string        `json:"zones,omitempty"`
 	Exposed   bool            `json:"exposed"`
 	Trusted   bool            `json:"trusted"`
 	Container *jsonContainer  `json:"container,omitempty"`
@@ -67,9 +69,11 @@ func WriteJSON(out io.Writer, result domain.Report) error {
 	return encoder.Encode(jsonReport{
 		SchemaVersion: schemaVersion,
 		Status:        result.Status(),
-		Firewall:      jsonFirewall{Name: "ufw", State: result.Firewall},
-		Findings:      findings,
-		Incomplete:    append([]string{}, result.Incomplete...), // [] em vez de null
+		Firewall: jsonFirewall{
+			Name: result.Firewall.Name, State: result.Firewall.State, Notices: result.Firewall.Notices(),
+		},
+		Findings:   findings,
+		Incomplete: append([]string{}, result.Incomplete...), // [] em vez de null
 	})
 }
 
@@ -83,6 +87,7 @@ func toJSONFinding(finding domain.Finding) jsonFinding {
 		Service:   finding.Service.Name,
 		Risk:      finding.Service.Risk,
 		Verdict:   finding.Verdict,
+		Zones:     zoneNames(finding),
 		Exposed:   finding.IsExposed(),
 		Trusted:   finding.Trusted,
 	}
@@ -98,6 +103,14 @@ func toJSONFinding(finding domain.Finding) jsonFinding {
 		converted.Fix = &jsonFix{Summary: finding.Fix.Summary, Snippet: finding.Fix.Snippet}
 	}
 	return converted
+}
+
+func zoneNames(finding domain.Finding) []string {
+	names := make([]string, 0, len(finding.Zones))
+	for _, zone := range finding.Zones {
+		names = append(names, zone.Name)
+	}
+	return names
 }
 
 func addressTexts(endpoint domain.Endpoint) []string {

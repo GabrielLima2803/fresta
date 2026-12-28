@@ -41,24 +41,32 @@ type Service struct {
 //   - high: guarda dados ou dá controle, mas pede autenticação
 //   - low: feito para ficar exposto
 //
-// O que não está aqui é medium.
+// O que não está aqui é medium. Um medium só entra para dar nome à porta.
 var serviceByPort = map[uint16]Service{
 	2375:  {"Docker API", RiskCritical},
 	2379:  {"etcd", RiskCritical},
 	6379:  {"Redis", RiskCritical},
+	10250: {"Kubelet", RiskCritical},
 	11211: {"Memcached", RiskCritical},
+	11434: {"Ollama", RiskCritical},
 	27017: {"MongoDB", RiskCritical},
 
+	445:   {"SMB", RiskHigh},
 	1433:  {"SQL Server", RiskHigh},
 	1521:  {"Oracle", RiskHigh},
 	3306:  {"MySQL", RiskHigh},
+	3389:  {"RDP", RiskHigh},
 	5432:  {"PostgreSQL", RiskHigh},
 	5672:  {"RabbitMQ", RiskHigh},
 	5900:  {"VNC", RiskHigh},
 	5984:  {"CouchDB", RiskHigh},
+	8888:  {"Jupyter", RiskHigh},
 	9092:  {"Kafka", RiskHigh},
 	9200:  {"Elasticsearch", RiskHigh},
 	15672: {"RabbitMQ (painel)", RiskHigh},
+
+	631:  {"CUPS (impressão)", RiskMedium},
+	5355: {"LLMNR", RiskMedium},
 
 	22:  {"SSH", RiskLow},
 	53:  {"DNS", RiskLow},

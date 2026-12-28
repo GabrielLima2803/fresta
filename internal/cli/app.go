@@ -98,7 +98,7 @@ func (a app) scan(ctx context.Context, args []string) (int, error) {
 	flags := flag.NewFlagSet("scan", flag.ContinueOnError)
 	flags.SetOutput(a.stderr)
 	format := flags.String("format", "terminal", "formato da saída: terminal ou json")
-	all := flags.Bool("all", false, "inclui portas locais e filtradas pelo UFW")
+	all := flags.Bool("all", false, "inclui portas locais e protegidas pelo firewall")
 	failOn := flags.String("fail-on", "", "sai com código 1 a partir deste risco")
 	if err := flags.Parse(args); err != nil {
 		return exitError, err

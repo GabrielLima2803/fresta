@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 
 const header = "  sl  local_address rem_address   st\n"
 
-// newApp simula uma máquina sem UFW e sem Docker, com 0.0.0.0:6379 aberta.
+// newApp simula uma máquina sem firewall e sem Docker, com 0.0.0.0:6379 aberta.
 func newApp(t *testing.T) (a app, stdout, stderr *bytes.Buffer) {
 	t.Helper()
 	root := t.TempDir()
@@ -36,7 +37,9 @@ func newApp(t *testing.T) (a app, stdout, stderr *bytes.Buffer) {
 		stdout: stdout, stderr: stderr, store: store,
 		scanner: scan.Scanner{
 			Proc: proc, Docker: collector.Docker{Proc: proc},
-			UFW: collector.UFW{BinaryPath: filepath.Join(root, "ufw")},
+			UFW:          collector.UFW{BinaryPath: filepath.Join(root, "ufw")},
+			Firewalld:    collector.Firewalld{BinaryPath: filepath.Join(root, "firewalld")},
+			VPNAddresses: func() ([]netip.Addr, error) { return nil, nil },
 		},
 	}, stdout, stderr
 }
@@ -99,7 +102,7 @@ func TestErrosDeUso(t *testing.T) {
 func TestRelatorioNoTerminal(t *testing.T) {
 	a, stdout, _ := newApp(t)
 	a.run("scan", nil)
-	for _, want := range []string{"UFW não instalado", "6379/tcp", "Redis", "risco crítico", "exposta na rede em 0.0.0.0"} {
+	for _, want := range []string{"nenhum encontrado", "6379/tcp", "Redis", "risco crítico", "exposta na rede em 0.0.0.0"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("faltou %q em:\n%s", want, stdout)
 		}

@@ -2,17 +2,8 @@ package domain
 
 import (
 	"cmp"
-	"fmt"
+	"net/netip"
 	"slices"
-)
-
-type FirewallState string
-
-const (
-	FirewallActive   FirewallState = "active"
-	FirewallInactive FirewallState = "inactive"
-	FirewallAbsent   FirewallState = "absent"
-	FirewallUnknown  FirewallState = "unknown"
 )
 
 type Verdict string
@@ -20,68 +11,98 @@ type Verdict string
 const (
 	// VerdictLocal: só a própria máquina alcança.
 	VerdictLocal Verdict = "local"
-	// VerdictFiltered: as regras do UFW valem para esta porta.
+	// VerdictFiltered: as regras do UFW valem para esta porta, mas não dá para lê-las.
 	VerdictFiltered Verdict = "filtered"
-	// VerdictBypass: o UFW está ativo, mas o Docker desvia o tráfego antes dele.
+	// VerdictBlocked: as regras do firewalld recusam conexões nesta porta.
+	VerdictBlocked Verdict = "blocked"
+	// VerdictAllowed: o firewall está ativo, e uma regra dele libera esta porta.
+	VerdictAllowed Verdict = "allowed"
+	// VerdictBypass: o firewall está ativo, mas não vale para portas do Docker.
 	VerdictBypass Verdict = "bypass"
-	// VerdictOpen: exposta e sem UFW ativo.
+	// VerdictVPN: só atende no endereço da Tailscale.
+	VerdictVPN Verdict = "vpn"
+	// VerdictOpen: exposta e sem firewall ativo.
 	VerdictOpen Verdict = "open"
-	// VerdictUnknown: exposta, e não deu para saber se o UFW está ativo.
+	// VerdictUnknown: exposta, e não deu para saber se o firewall protege.
 	VerdictUnknown Verdict = "unknown"
 )
+
+var exposedVerdicts = []Verdict{VerdictAllowed, VerdictBypass, VerdictVPN, VerdictOpen, VerdictUnknown}
 
 type Finding struct {
 	ID       string
 	Endpoint Endpoint
 	Service  Service
 	Verdict  Verdict
-	Trusted  bool
-	Fix      *Fix
+	// Zones são as zonas do firewall que liberam a porta.
+	Zones   []Zone
+	Trusted bool
+	Fix     *Fix
 }
 
 // IsExposed inclui VerdictUnknown: na dúvida, a porta conta como exposta.
 func (f Finding) IsExposed() bool {
-	return f.Verdict == VerdictBypass || f.Verdict == VerdictOpen || f.Verdict == VerdictUnknown
+	return slices.Contains(exposedVerdicts, f.Verdict)
 }
 
 func (f Finding) NeedsAttention() bool {
 	return f.IsExposed() && !f.Trusted
 }
 
-func judge(endpoint Endpoint, firewall FirewallState) Verdict {
-	if endpoint.IsLocal() {
-		return VerdictLocal
-	}
-	if endpoint.Container != nil {
-		if firewall == FirewallActive {
-			return VerdictBypass
+// Host é o que decide se uma porta da máquina é alcançável de fora.
+type Host struct {
+	Firewall Firewall
+	// VPNAddresses são os endereços desta máquina na Tailscale.
+	VPNAddresses []netip.Addr
+}
+
+func (h Host) judge(endpoint Endpoint) (Verdict, []Zone) {
+	firewall := h.Firewall
+	switch {
+	case endpoint.IsLocal():
+		return VerdictLocal, nil
+	case endpoint.Container == nil && h.isVPNOnly(endpoint):
+		return VerdictVPN, nil
+	case firewall.State == FirewallInactive || firewall.State == FirewallAbsent:
+		return VerdictOpen, nil
+	case firewall.State == FirewallUnknown:
+		if endpoint.Container != nil {
+			return VerdictOpen, nil
 		}
-		return VerdictOpen
-	}
-	switch firewall {
-	case FirewallActive:
-		return VerdictFiltered
-	case FirewallInactive, FirewallAbsent:
-		return VerdictOpen
+		return VerdictUnknown, nil
+	case endpoint.Container != nil && !firewall.FiltersContainers:
+		return VerdictBypass, nil
+	case firewall.Name == UFW:
+		return VerdictFiltered, nil
 	default:
-		return VerdictUnknown
+		return firewall.judge(endpoint.Protocol, endpoint.Port)
 	}
 }
 
+// isVPNOnly vem antes do firewall de propósito: a Tailscale entrega algumas
+// conexões direto ao processo dela, sem passar pelas regras do kernel.
+func (h Host) isVPNOnly(endpoint Endpoint) bool {
+	return !slices.ContainsFunc(endpoint.Addresses, func(address netip.Addr) bool {
+		return !slices.Contains(h.VPNAddresses, address)
+	})
+}
+
 // Assess transforma endpoints em achados, com os mais urgentes primeiro.
-func Assess(endpoints []Endpoint, firewall FirewallState, isTrusted func(id string) bool) []Finding {
+func Assess(endpoints []Endpoint, host Host, isTrusted func(id string) bool) []Finding {
 	findings := make([]Finding, 0, len(endpoints))
 	for _, endpoint := range endpoints {
-		verdict := judge(endpoint, firewall)
+		verdict, zones := host.judge(endpoint)
 		id := endpoint.ID()
-		findings = append(findings, Finding{
+		finding := Finding{
 			ID:       id,
 			Endpoint: endpoint,
 			Service:  IdentifyService(endpoint),
 			Verdict:  verdict,
+			Zones:    zones,
 			Trusted:  isTrusted(id),
-			Fix:      recommendFix(endpoint, verdict, firewall),
-		})
+		}
+		finding.Fix = recommendFix(finding, host.Firewall)
+		findings = append(findings, finding)
 	}
 	slices.SortStableFunc(findings, compareUrgency)
 	return findings
@@ -100,54 +121,9 @@ func urgencyGroup(finding Finding) int {
 		return 0
 	case finding.IsExposed():
 		return 1
-	case finding.Verdict == VerdictFiltered:
+	case finding.Verdict == VerdictFiltered || finding.Verdict == VerdictBlocked:
 		return 2
 	default:
 		return 3
-	}
-}
-
-// Fix é a correção sugerida. Snippet é o trecho pronto para copiar e só contém
-// texto fixo e números: nomes de container nunca viram comando.
-type Fix struct {
-	Summary string
-	Snippet string
-}
-
-func recommendFix(endpoint Endpoint, verdict Verdict, firewall FirewallState) *Fix {
-	switch {
-	case verdict == VerdictLocal || verdict == VerdictFiltered:
-		return nil
-	case endpoint.Container != nil:
-		return containerFix(endpoint)
-	case verdict == VerdictUnknown:
-		return &Fix{
-			Summary: "Não deu para ler o estado do UFW. Confira se ele está ativo.",
-			Snippet: "sudo ufw status verbose",
-		}
-	case firewall == FirewallInactive:
-		return &Fix{
-			Summary: "Configure o serviço para escutar em 127.0.0.1 ou ative o UFW, que por padrão bloqueia conexões de entrada.",
-			Snippet: "sudo ufw enable",
-		}
-	default:
-		return &Fix{Summary: "Configure o serviço para escutar em 127.0.0.1 ou instale um firewall."}
-	}
-}
-
-func containerFix(endpoint Endpoint) *Fix {
-	mapping := fmt.Sprintf("127.0.0.1:%d:%d", endpoint.Port, endpoint.Container.Port)
-	if endpoint.Protocol == UDP {
-		mapping += "/udp"
-	}
-	if service := endpoint.Container.ComposeService; service != "" {
-		return &Fix{
-			Summary: fmt.Sprintf("Em ports: do serviço %q no arquivo do Compose, use esta linha e suba o serviço de novo.", service),
-			Snippet: fmt.Sprintf("- %q", mapping),
-		}
-	}
-	return &Fix{
-		Summary: "Recrie o container publicando a porta só no localhost.",
-		Snippet: "-p " + mapping,
 	}
 }

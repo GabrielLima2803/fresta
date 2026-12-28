@@ -19,7 +19,15 @@ type UFW struct {
 	BinaryPath string
 }
 
-func (u UFW) State() (domain.FirewallState, error) {
+func (u UFW) State() (domain.Firewall, error) {
+	state, err := u.readState()
+	if state == domain.FirewallAbsent {
+		return domain.Firewall{Name: domain.FirewallNone, State: state}, err
+	}
+	return domain.Firewall{Name: domain.UFW, State: state}, err
+}
+
+func (u UFW) readState() (domain.FirewallState, error) {
 	// `apt remove` deixa o ufw.conf para trás: sem o binário, não há firewall.
 	if _, err := os.Stat(u.BinaryPath); errors.Is(err, fs.ErrNotExist) {
 		return domain.FirewallAbsent, nil

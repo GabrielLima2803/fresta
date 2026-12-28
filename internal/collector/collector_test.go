@@ -222,7 +222,7 @@ func TestUFWState(t *testing.T) {
 			writeFile(t, ufw.BinaryPath, "")
 
 			got, err := ufw.State()
-			if got != tt.want || (err != nil) != tt.wantErr {
+			if got.State != tt.want || (err != nil) != tt.wantErr {
 				t.Errorf("State() = %v, %v; esperado %v", got, err, tt.want)
 			}
 		})
@@ -233,7 +233,7 @@ func TestUFWDesinstaladoComConfigAntiga(t *testing.T) {
 	directory := t.TempDir()
 	ufw := UFW{ConfigPath: filepath.Join(directory, "ufw.conf"), BinaryPath: filepath.Join(directory, "ufw")}
 	writeFile(t, ufw.ConfigPath, "ENABLED=yes\n")
-	if got, err := ufw.State(); err != nil || got != domain.FirewallAbsent {
+	if got, err := ufw.State(); err != nil || got.State != domain.FirewallAbsent {
 		t.Errorf("State() = %v, %v", got, err)
 	}
 }
