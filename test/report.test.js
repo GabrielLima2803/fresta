@@ -3,8 +3,10 @@ import { test } from 'node:test';
 
 import {
   findNew,
+  parseHistory,
   parseReport,
   toDetails,
+  toEventText,
   toFirewallText,
   toHeadline,
   toNotices,
@@ -103,4 +105,20 @@ test('só notifica portas que surgiram depois da primeira leitura', () => {
   assert.deepEqual(findNew(reportWith(), null), []);
   assert.deepEqual(findNew(reportWith(), new Set()), [postgres]);
   assert.deepEqual(findNew(reportWith(), new Set([postgres.id])), []);
+});
+
+test('descreve o histórico, com a data só quando não é de hoje', () => {
+  const now = new Date(2026, 11, 28, 18, 0);
+  const event = {
+    time: new Date(2026, 11, 28, 9, 5).toISOString(),
+    kind: 'opened',
+    exposure: { port: 6379, service: 'Redis', owner: 'cache' },
+  };
+  assert.equal(toEventText(event, now), '09:05 · 6379 · Redis (cache) ficou exposta');
+  const old = { ...event, time: new Date(2026, 11, 27, 9, 5).toISOString(), kind: 'closed' };
+  assert.equal(toEventText(old, now), '27/12 09:05 · 6379 · Redis (cache) deixou de ficar exposta');
+  const unnamed = { ...event, exposure: { port: 8899, service: 'python3', owner: 'python3' } };
+  assert.equal(toEventText(unnamed, now), '09:05 · 8899 · python3 ficou exposta', 'não repete o nome');
+  assert.throws(() => parseHistory('{"schemaVersion":1}'));
+  assert.throws(() => parseHistory('{"schemaVersion":2,"events":[]}'));
 });

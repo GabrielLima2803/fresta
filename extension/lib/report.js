@@ -26,22 +26,50 @@ const VERDICT_TEXTS = {
   unknown: () => 'Exposta, e não deu para saber se o firewall protege.',
 };
 
+const EVENT_TEXTS = {
+  present: 'já estava exposta',
+  opened: 'ficou exposta',
+  closed: 'deixou de ficar exposta',
+};
+
 const RISK_TEXTS = { critical: 'crítico', high: 'alto', medium: 'médio', low: 'baixo' };
 
 export const ERROR_PANEL = { icon: 'dialog-warning-symbolic', style: 'fresta-warning', count: 0 };
 
+function parseOutput(text) {
+  const output = JSON.parse(text);
+  if (output?.schemaVersion !== SCHEMA_VERSION) {
+    throw new Error('o comando fresta e a extensão são de versões diferentes: instale os dois de novo');
+  }
+  return output;
+}
+
 /** Lê a saída do comando. Formato desconhecido é erro, nunca "nenhuma porta". */
 export function parseReport(text) {
-  const report = JSON.parse(text);
-  if (report?.schemaVersion !== SCHEMA_VERSION) {
-    throw new Error('o comando fresta e a extensão são de versões diferentes: rode "make install"');
-  }
+  const report = parseOutput(text);
   const isValid =
     Object.hasOwn(PANEL_BY_STATUS, report.status) &&
     Array.isArray(report.findings) &&
     Array.isArray(report.incomplete);
   if (!isValid) throw new Error('relatório do fresta em formato inesperado');
   return report;
+}
+
+export function parseHistory(text) {
+  const { events } = parseOutput(text);
+  if (!Array.isArray(events)) throw new Error('histórico do fresta em formato inesperado');
+  return events;
+}
+
+/** `now` vem de fora para o texto ser testável. */
+export function toEventText({ time, kind, exposure }, now = new Date()) {
+  const date = new Date(time);
+  const isToday = date.toDateString() === now.toDateString();
+  const clock = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const day = date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  const owner = exposure.owner && exposure.owner !== exposure.service ? ` (${exposure.owner})` : '';
+  const what = EVENT_TEXTS[kind] ?? 'mudou';
+  return `${isToday ? clock : `${day} ${clock}`} · ${toTitle(exposure)}${owner} ${what}`;
 }
 
 export function findingsNeedingAttention(report) {

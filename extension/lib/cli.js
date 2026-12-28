@@ -15,7 +15,12 @@ export class FrestaCli {
 
   /** @returns {Promise<string>} o relatório em JSON */
   scan() {
-    return this._run(['scan', '--format', 'json']);
+    return this._run(['scan', '--format', 'json', '--record']);
+  }
+
+  /** @returns {Promise<string>} as mudanças mais recentes em JSON */
+  history(limit) {
+    return this._run(['history', '--format', 'json', '--limit', String(limit)]);
   }
 
   trust(id) {

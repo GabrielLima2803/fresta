@@ -11,8 +11,10 @@ import {
   ERROR_PANEL,
   findingsNeedingAttention,
   findNew,
+  parseHistory,
   parseReport,
   toDetails,
+  toEventText,
   toFirewallText,
   toHeadline,
   toNotices,
@@ -23,6 +25,7 @@ import {
 import { Notifier } from './notifier.js';
 
 const REFRESH_SECONDS = 15;
+const HISTORY_LIMIT = 5;
 const MENU_ALIGNMENT = 0.5;
 
 export const Indicator = GObject.registerClass(
@@ -63,7 +66,10 @@ export const Indicator = GObject.registerClass(
       this._isRefreshing = true;
       try {
         const output = await this._cli.scan();
-        if (!this._cli.isCancelled) this._update(output);
+        // Redesenhar sem mudança fecharia o item que a pessoa está lendo.
+        if (this._cli.isCancelled || output === this._lastOutput) return;
+        const history = await this._readHistory();
+        if (!this._cli.isCancelled) this._update(output, history);
       } catch (error) {
         if (!this._cli.isCancelled) this._showError(error);
       } finally {
@@ -71,10 +77,16 @@ export const Indicator = GObject.registerClass(
       }
     }
 
-    _update(output) {
-      // Redesenhar sem mudança fecharia o item que a pessoa está lendo.
-      if (output === this._lastOutput) return;
+    // Sem histórico, o relatório continua valendo.
+    async _readHistory() {
+      try {
+        return parseHistory(await this._cli.history(HISTORY_LIMIT)).map((event) => toEventText(event));
+      } catch (error) {
+        return [`Histórico indisponível: ${error.message}`];
+      }
+    }
 
+    _update(output, history) {
       const report = parseReport(output);
       for (const finding of findNew(report, this._seenIds)) {
         this._notifier.notify(finding, report.firewall);
@@ -82,7 +94,7 @@ export const Indicator = GObject.registerClass(
       this._seenIds = new Set(findingsNeedingAttention(report).map((finding) => finding.id));
 
       this._showPanel(toPanel(report));
-      this._showReport(report);
+      this._showReport(report, history);
       this._lastOutput = output;
     }
 
@@ -94,7 +106,7 @@ export const Indicator = GObject.registerClass(
       this._count.visible = count > 0;
     }
 
-    _showReport(report) {
+    _showReport(report, history) {
       this.menu.removeAll();
       this._addText(toHeadline(report), 'fresta-headline');
       this._addText(toFirewallText(report), 'fresta-detail');
@@ -109,7 +121,16 @@ export const Indicator = GObject.registerClass(
       if (trusted.length > 0) this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Confiáveis'));
       for (const finding of trusted) this._addFinding(finding, report.firewall);
 
+      this._addHistory(history);
       this._addRefreshAction();
+    }
+
+    _addHistory(lines) {
+      if (lines.length === 0) return;
+      this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+      const item = new PopupMenu.PopupSubMenuMenuItem('Últimas mudanças');
+      for (const line of lines) this._addText(line, 'fresta-detail', item.menu);
+      this.menu.addMenuItem(item);
     }
 
     _showError(error) {

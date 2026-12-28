@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/GabrielLima2803/fresta/internal/jsonfile"
 )
 
 // Store é a lista de confiança em memória, ligada a um arquivo JSON.
@@ -66,33 +68,9 @@ func (s *Store) Remove(id string) error {
 	return s.save(slices.DeleteFunc(s.IDs(), func(saved string) bool { return saved == id }))
 }
 
-// save troca o arquivo de forma atômica: uma queda no meio da escrita não
-// corrompe a lista.
-func (s *Store) save(ids []string) (err error) {
+func (s *Store) save(ids []string) error {
 	slices.Sort(ids)
-	content, err := json.MarshalIndent(document{Trusted: ids}, "", "  ")
-	if err != nil {
-		return err
-	}
-	directory := filepath.Dir(s.path)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(directory, "trusted-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, os.Remove(temporary.Name()))
-		}
-	}()
-
-	_, writeErr := temporary.Write(append(content, '\n'))
-	if err := errors.Join(writeErr, temporary.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary.Name(), s.path); err != nil {
+	if err := jsonfile.Write(s.path, document{Trusted: ids}); err != nil {
 		return err
 	}
 	s.ids = ids

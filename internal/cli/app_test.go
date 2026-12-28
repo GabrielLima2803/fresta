@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/GabrielLima2803/fresta/internal/collector"
+	"github.com/GabrielLima2803/fresta/internal/history"
 	"github.com/GabrielLima2803/fresta/internal/scan"
 	"github.com/GabrielLima2803/fresta/internal/trust"
 )
@@ -35,6 +36,7 @@ func newApp(t *testing.T) (a app, stdout, stderr *bytes.Buffer) {
 	stdout, stderr = &bytes.Buffer{}, &bytes.Buffer{}
 	return app{
 		stdout: stdout, stderr: stderr, store: store,
+		history: history.Store{Path: filepath.Join(root, "state", "history.json")},
 		scanner: scan.Scanner{
 			Proc: proc, Docker: collector.Docker{Proc: proc},
 			UFW:          collector.UFW{BinaryPath: filepath.Join(root, "ufw")},
@@ -85,6 +87,8 @@ func TestErrosDeUso(t *testing.T) {
 		"comando desconhecido":                {"escanear"},
 		"formato inválido":                    {"scan", "--format", "xml"},
 		"risco inválido":                      {"scan", "--fail-on", "enorme"},
+		"history com formato inválido":        {"history", "--format", "xml"},
+		"history com limite inválido":         {"history", "--limit", "0"},
 		"trust sem id":                        {"trust"},
 		"trust de porta que não está exposta": {"trust", "tcp/1/all/process:x"},
 		"untrust de id desconhecido":          {"untrust", "x"},
@@ -109,5 +113,35 @@ func TestRelatorioNoTerminal(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "\x1b") {
 		t.Error("cor só quando a saída é um terminal")
+	}
+}
+
+func TestHistoricoSoGravaQuandoPedido(t *testing.T) {
+	a, stdout, stderr := newApp(t)
+	a.run("scan", nil)
+	stdout.Reset()
+	a.run("history", nil)
+	if !strings.Contains(stdout.String(), "Nenhum evento") {
+		t.Errorf("sem --record, nada deveria ser gravado:\n%s", stdout)
+	}
+
+	a.run("scan", []string{"--record"})
+	stdout.Reset()
+	if code := a.run("history", nil); code != exitOK || !strings.Contains(stdout.String(), "6379/tcp  Redis  já estava exposta") {
+		t.Errorf("exit = %d, stderr = %s, histórico:\n%s", code, stderr, stdout)
+	}
+	stdout.Reset()
+	a.run("history", []string{"--format", "json", "--limit", "1"})
+	if !strings.Contains(stdout.String(), `"kind": "present"`) {
+		t.Errorf("JSON = %s", stdout)
+	}
+}
+
+func TestFalhaNoHistoricoNaoEscondeORelatorio(t *testing.T) {
+	a, stdout, stderr := newApp(t)
+	a.history.Path = "/dev/null/history.json"
+	code := a.run("scan", []string{"--record"})
+	if code != exitOK || !strings.Contains(stdout.String(), "Redis") || !strings.Contains(stderr.String(), "histórico") {
+		t.Errorf("exit = %d, stdout = %s, stderr = %s", code, stdout, stderr)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GabrielLima2803/fresta/internal/domain"
+	"github.com/GabrielLima2803/fresta/internal/history"
 	"github.com/GabrielLima2803/fresta/internal/report"
 	"github.com/GabrielLima2803/fresta/internal/scan"
 	"github.com/GabrielLima2803/fresta/internal/trust"
@@ -28,7 +29,8 @@ const (
 const usage = `fresta: mostra quais portas desta máquina o firewall não está protegendo
 
 Uso:
-  fresta scan [--format terminal|json] [--all] [--fail-on low|medium|high|critical]
+  fresta scan [--format terminal|json] [--all] [--fail-on low|medium|high|critical] [--record]
+  fresta history [--format terminal|json] [--limit 20]
   fresta trust <id>      marca uma porta exposta como confiável
   fresta untrust <id>    volta a alertar sobre a porta
   fresta trusted         lista as portas confiáveis
@@ -42,6 +44,7 @@ type app struct {
 	stderr  io.Writer
 	scanner scan.Scanner
 	store   *trust.Store
+	history history.Store
 }
 
 // Execute roda um comando e devolve o código de saída do processo.
@@ -57,7 +60,14 @@ func Execute(args []string, version string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	return app{stdout: stdout, stderr: stderr, scanner: scan.ForHost(), store: store}.run(args[0], args[1:])
+	historyPath, err := history.DefaultPath()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	return app{
+		stdout: stdout, stderr: stderr, scanner: scan.ForHost(),
+		store: store, history: history.Store{Path: historyPath},
+	}.run(args[0], args[1:])
 }
 
 func openStore() (*trust.Store, error) {
@@ -76,6 +86,8 @@ func (a app) run(command string, args []string) int {
 	switch command {
 	case "scan":
 		code, err = a.scan(ctx, args)
+	case "history":
+		err = a.listHistory(args)
 	case "trust":
 		err = a.trust(ctx, args)
 	case "untrust":
@@ -99,6 +111,7 @@ func (a app) scan(ctx context.Context, args []string) (int, error) {
 	flags.SetOutput(a.stderr)
 	format := flags.String("format", "terminal", "formato da saída: terminal ou json")
 	all := flags.Bool("all", false, "inclui portas locais e protegidas pelo firewall")
+	record := flags.Bool("record", false, "guarda no histórico o que mudou desde a última verificação")
 	failOn := flags.String("fail-on", "", "sai com código 1 a partir deste risco")
 	if err := flags.Parse(args); err != nil {
 		return exitError, err
@@ -121,6 +134,12 @@ func (a app) scan(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return exitError, err
 	}
+	if *record {
+		// O relatório vale mais que o histórico: uma falha aqui só avisa.
+		if err := a.history.Record(result, time.Now()); err != nil {
+			_, _ = fmt.Fprintf(a.stderr, "aviso: falha ao gravar o histórico: %v\n", err)
+		}
+	}
 	if err := write(result); err != nil {
 		return exitError, err
 	}
@@ -128,6 +147,35 @@ func (a app) scan(ctx context.Context, args []string) (int, error) {
 		return exitFindings, nil
 	}
 	return exitOK, nil
+}
+
+func (a app) listHistory(args []string) error {
+	flags := flag.NewFlagSet("history", flag.ContinueOnError)
+	flags.SetOutput(a.stderr)
+	format := flags.String("format", "terminal", "formato da saída: terminal ou json")
+	limit := flags.Int("limit", 20, "quantos eventos mostrar, do mais novo para o mais antigo")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *limit < 1 {
+		return errors.New("--limit precisa ser maior que zero")
+	}
+	saved, err := a.history.Load()
+	if err != nil {
+		return err
+	}
+	switch *format {
+	case "json":
+		return report.WriteHistoryJSON(a.stdout, saved.Latest(*limit))
+	case "terminal":
+		return report.WriteHistoryTerminal(a.stdout, saved.Latest(*limit))
+	default:
+		return invalidFormat(*format)
+	}
+}
+
+func invalidFormat(format string) error {
+	return fmt.Errorf("formato inválido %q: use terminal ou json", format)
 }
 
 func (a app) reportWriter(format string, all bool) (func(domain.Report) error, error) {
@@ -138,7 +186,7 @@ func (a app) reportWriter(format string, all bool) (func(domain.Report) error, e
 		options := report.TerminalOptions{Color: supportsColor(a.stdout), All: all}
 		return func(result domain.Report) error { return report.WriteTerminal(a.stdout, result, options) }, nil
 	default:
-		return nil, fmt.Errorf("formato inválido %q: use terminal ou json", format)
+		return nil, invalidFormat(format)
 	}
 }
 
